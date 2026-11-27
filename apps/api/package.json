@@ -1,0 +1,32 @@
+{
+    "name": "@manage/api",
+    "private": true,
+    "scripts": {
+        "dev": "npm run build && node --env-file-if-exists=.env dist/main.js",
+        "build": "prisma generate && tsc -p tsconfig.json",
+        "start": "node --env-file-if-exists=.env dist/main.js",
+        "db:migrate": "prisma migrate deploy",
+        "db:seed": "npm run build && node --env-file-if-exists=.env dist/seed.js",
+        "generate:api": "npm run build && node dist/openapi.js && openapi-typescript dist/openapi.json -o ../admin/src/api/schema.d.ts",
+        "test:integration": "npm run build && node --env-file-if-exists=.env --test test/integration.test.cjs"
+    },
+    "dependencies": {
+        "@nestjs/common": "^11.1.0",
+        "@nestjs/core": "^11.1.0",
+        "@nestjs/platform-express": "^11.1.0",
+        "@nestjs/swagger": "^11.2.0",
+        "@prisma/client": "^6.19.0",
+        "argon2": "^0.44.0",
+        "class-transformer": "^0.5.1",
+        "class-validator": "^0.14.3",
+        "reflect-metadata": "^0.2.2",
+        "rxjs": "^7.8.2"
+    },
+    "devDependencies": {
+        "@types/express": "^5.0.0",
+        "@types/node": "^22.0.0",
+        "openapi-typescript": "^7.10.0",
+        "prisma": "^6.19.0",
+        "typescript": "~5.9.0"
+    }
+}

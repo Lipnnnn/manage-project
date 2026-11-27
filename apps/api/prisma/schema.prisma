@@ -1,0 +1,88 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String     @id @default(uuid())
+  username     String     @unique @db.VarChar(32)
+  displayName  String     @db.VarChar(80)
+  passwordHash String
+  active       Boolean    @default(true)
+  createdAt    DateTime   @default(now())
+  roles        UserRole[]
+  sessions     Session[]
+  auditLogs    AuditLog[] @relation("AuditActor")
+
+  @@index([createdAt, id])
+}
+
+model Role {
+  id          String           @id @default(uuid())
+  name        String           @unique @db.VarChar(80)
+  system      Boolean          @default(false)
+  users       UserRole[]
+  permissions RolePermission[]
+}
+
+model Permission {
+  code  String           @id @db.VarChar(64)
+  label String           @db.VarChar(80)
+  roles RolePermission[]
+}
+
+model UserRole {
+  userId String
+  roleId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@id([userId, roleId])
+  @@index([roleId, userId])
+}
+
+model RolePermission {
+  roleId         String
+  permissionCode String
+  role           Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission     Permission @relation(fields: [permissionCode], references: [code], onDelete: Restrict)
+
+  @@id([roleId, permissionCode])
+  @@index([permissionCode])
+}
+
+model Menu {
+  pageKey String  @id @db.VarChar(32)
+  label   String  @db.VarChar(80)
+  sort    Int
+  visible Boolean @default(true)
+}
+
+model Session {
+  tokenHash String   @id @db.Char(64)
+  userId    String
+  expiresAt DateTime
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now())
+  actorId   String?
+  actor     User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  action    String   @db.VarChar(64)
+  target    String?  @db.VarChar(80)
+  success   Boolean
+  requestId String   @db.Char(36)
+
+  @@index([createdAt, id])
+  @@index([action, createdAt])
+  @@index([actorId, createdAt])
+}

@@ -1,0 +1,153 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const { randomBytes } = require('node:crypto');
+const { PrismaClient } = require('@prisma/client');
+const { createApp } = require('../dist/app');
+const { seed } = require('../dist/seed');
+
+const target = process.env.TEST_DATABASE_URL;
+const origin = 'https://admin.test';
+const pass = randomBytes(18).toString('base64url');
+const changed = randomBytes(18).toString('base64url');
+
+test('管理后台端到端 API（独立 PostgreSQL schema）', { skip: !target && '请设置 TEST_DATABASE_URL', timeout: 60000 }, async (t) => {
+    const schema = `manage_it_${randomBytes(8).toString('hex')}`;
+    const url = new URL(target);
+    url.searchParams.set('schema', schema);
+    process.env.DATABASE_URL = url.toString();
+    process.env.APP_ORIGIN = origin;
+    process.env.NODE_ENV = 'production';
+    const db = new PrismaClient();
+    let app;
+    t.after(async () => {
+        try { await app?.close(); }
+        finally {
+            try { await db.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`); }
+            finally { await db.$disconnect(); }
+        }
+    });
+    execFileSync(process.execPath, [require.resolve('prisma/build/index.js'), 'migrate', 'deploy'], { stdio: 'pipe', env: process.env });
+    await seed(db, pass);
+    await seed(db);
+    app = await createApp();
+    await app.listen(0, '127.0.0.1');
+    const base = (await app.getUrl()) + '/api/v1';
+
+    async function request(path, { method = 'GET', body, session, overrides = {} } = {}) {
+        const headers = {
+            ...(!['GET', 'HEAD'].includes(method) && { origin, 'x-admin-request': '1' }),
+            ...(body !== undefined && { 'content-type': 'application/json' }),
+            ...(session && { cookie: session.cookie, 'x-csrf-token': session.csrf }), ...overrides
+        };
+        const response = await fetch(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+        const data = response.status === 204 ? undefined : await response.json();
+        assert.match(response.headers.get('x-request-id'), /^[\da-f-]{36}$/);
+        if (!response.ok) assert.equal(data.requestId, response.headers.get('x-request-id'));
+        return { status: response.status, data, headers: response.headers };
+    }
+    async function login(username, password = pass) {
+        const res = await request('/auth/login', { method: 'POST', body: { username, password } });
+        assert.equal(res.status, 200, JSON.stringify(res.data));
+        const cookie = res.headers.get('set-cookie');
+        assert.match(cookie, /^__Host-admin_session=/);
+        assert.match(cookie, /; HttpOnly/);
+        assert.match(cookie, /; Secure/);
+        assert.match(cookie, /; SameSite=Lax/);
+        return { cookie: cookie.split(';')[0], csrf: res.data.csrfToken };
+    }
+    let admin, adminId, member, reader, roleId, memberId;
+    await t.test('未认证、登录校验、生产 Cookie、参数错误', async () => {
+        assert.equal((await request('/users')).status, 401);
+        assert.equal((await request('/users', { method: 'POST', overrides: { origin: '' } })).status, 401);
+        const rejected = await request('/auth/login', { method: 'POST', body: { username: 'admin', password: pass }, overrides: { origin: 'https://other.test' } });
+        assert.equal(rejected.data.code, 'CSRF_REJECTED');
+        assert.equal((await request('/auth/login', { method: 'POST', body: { username: 'admin', password: changed } })).status, 401);
+        admin = await login('admin');
+        const me = await request('/auth/me', { session: admin });
+        assert.equal(me.data.system, true);
+        assert.equal(me.data.navigation.length, 5);
+        adminId = me.data.id;
+        assert.equal((await request('/users?pageSize=0', { session: admin })).data.code, 'INVALID_INPUT');
+        assert.equal((await request('/users?page=2&pageSize=1', { session: admin })).data.items.length, 0);
+    });
+
+    await t.test('创建角色和用户、验证菜单与直接调用受限、旧会话即时降权', async () => {
+        const role = await request('/roles', { method: 'POST', session: admin, body: { name: '用户查看员', permissionCodes: ['user:read'] } });
+        assert.equal(role.status, 201);
+        roleId = role.data.id;
+        const body = { username: 'reader', displayName: '只读用户', password: pass };
+        assert.equal((await request('/users', { method: 'POST', session: admin, body, overrides: { 'x-csrf-token': '' } })).data.code, 'CSRF_REJECTED');
+        const created = await request('/users', { method: 'POST', session: admin, body });
+        assert.equal(created.status, 201);
+        assert.ok(!('passwordHash' in created.data));
+        memberId = created.data.id;
+        assert.equal((await request(`/users/${memberId}/roles`, { method: 'PUT', session: admin, body: { roleIds: [roleId] } })).status, 200);
+        member = await login('reader');
+        const me = (await request('/auth/me', { session: member })).data;
+        assert.deepEqual(me.navigation.map(i => i.pageKey), ['dashboard', 'users']);
+        assert.equal((await request('/users?search=reader', { session: member })).data.total, 1);
+        assert.equal((await request('/users?search=%25', { session: member })).data.total, 0);
+        assert.equal((await request('/users', { method: 'POST', session: member, body })).status, 403);
+        assert.equal((await request(`/users/${memberId}/roles`, { method: 'PUT', session: member, body: { roleIds: [] } })).status, 403);
+        assert.equal((await request('/audit-logs', { session: member })).status, 403);
+        assert.equal((await request(`/roles/${roleId}`, { method: 'PUT', session: admin, body: { name: '用户查看员', permissionCodes: [] } })).status, 200);
+        assert.equal((await request('/users', { session: member })).status, 403);
+        assert.deepEqual((await request('/auth/me', { session: member })).data.permissions, []);
+    });
+
+    await t.test('末位管理员保护、已注册菜单和会话注销/过期/撤销', async () => {
+        const update = (id, active) => request(`/users/${id}`, { method: 'PATCH', session: admin, body: { displayName: '更新名称', active } });
+        assert.equal((await update(adminId, false)).data.code, 'LAST_ADMIN');
+        assert.equal((await request(`/users/${adminId}/roles`, { method: 'PUT', session: admin, body: { roleIds: [] } })).data.code, 'LAST_ADMIN');
+        const menu = { label: '账号目录', sort: 11, visible: false };
+        assert.equal((await request('/menus/unregistered', { method: 'PATCH', session: admin, body: menu })).status, 404);
+        assert.equal((await request('/menus/users', { method: 'PATCH', session: admin, body: menu })).status, 200);
+        assert.ok(!(await request('/auth/me', { session: admin })).data.navigation.some(i => i.pageKey === 'users'));
+        assert.equal((await request('/users', { session: admin })).status, 200);
+        assert.equal((await request(`/users/${memberId}/password`, { method: 'PUT', session: admin, body: { password: changed } })).status, 204);
+        assert.equal((await request('/auth/me', { session: member })).status, 401);
+        reader = await login('reader', changed);
+        await db.session.updateMany({ where: { userId: memberId }, data: { expiresAt: new Date(0) } });
+        assert.equal((await request('/auth/me', { session: reader })).status, 401);
+        reader = await login('reader', changed);
+        assert.equal((await update(memberId, false)).status, 200);
+        assert.equal((await request('/auth/me', { session: reader })).status, 401);
+        assert.equal(await db.session.count({ where: { userId: memberId } }), 0);
+        assert.equal((await update(memberId, true)).status, 200);
+        reader = await login('reader', changed);
+        assert.equal((await request('/auth/logout', { method: 'POST', session: reader })).status, 204);
+        assert.equal((await request('/auth/me', { session: reader })).status, 401);
+    });
+
+    await t.test('并发停用两名管理员，最终仍保留一名', async () => {
+        const systemRole = await db.role.findFirstOrThrow({ where: { system: true } });
+        const second = await request('/users', { method: 'POST', session: admin, body: { username: 'second-admin', displayName: '第二位管理员', password: pass } });
+        assert.equal(second.status, 201);
+        assert.equal((await request(`/users/${second.data.id}/roles`, { method: 'PUT', session: admin, body: { roleIds: [systemRole.id] } })).status, 200);
+        const secondSession = await login('second-admin');
+        const disable = (id, session) => request(`/users/${id}`, { method: 'PATCH', session, body: { displayName: '管理员', active: false } });
+        const results = await Promise.all([disable(adminId, admin), disable(second.data.id, secondSession)]);
+        assert.deepEqual(results.map(result => result.status).sort(), [200, 409]);
+        assert.equal(results.find(result => result.status === 409).data.code, 'LAST_ADMIN');
+        if (results[0].status === 200) admin = secondSession;
+    });
+
+    await t.test('审计筛选不泄露凭据，登录限流生效', async () => {
+        const events = await request('/audit-logs?pageSize=100', { session: admin });
+        assert.equal(events.status, 200);
+        for (const secret of [pass, changed, member.cookie.split('=')[1], member.csrf]) assert.ok(!JSON.stringify(events.data).includes(secret));
+        assert.ok(events.data.items.some(e => e.actorId === adminId && e.action === 'user.roles' && e.target === memberId && e.success));
+        assert.ok(events.data.items.some(e => e.action === 'auth.logout' && e.actorId === memberId));
+        const failures = await request(`/audit-logs?action=auth.login&outcome=failure&actorId=${adminId}`, { session: admin });
+        assert.equal(failures.data.total, 1);
+        assert.equal(failures.data.items[0].success, false);
+        let limited = false;
+        for (let i = 0; i < 13; i++) {
+            const response = await request('/auth/login', { method: 'POST', body: { username: 'unknown', password: changed } });
+            if (response.status === 429) { limited = true; assert.equal(response.data.code, 'LOGIN_RATE_LIMITED'); break; }
+            assert.equal(response.status, 401);
+        }
+        assert.ok(limited);
+    });
+});

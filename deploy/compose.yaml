@@ -1,0 +1,56 @@
+name: manage-project
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: manage
+      POSTGRES_USER: manage
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请设置数据库密码}
+    volumes: [ database:/var/lib/postgresql/data ]
+    networks: [ data ]
+    healthcheck:
+      test: [ CMD-SHELL, 'pg_isready -h 127.0.0.1 -U manage -d manage' ]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  init:
+    build: { context: .., dockerfile: deploy/Dockerfile, target: init }
+    networks: [ data ]
+    environment:
+      DATABASE_URL: postgresql://manage:${POSTGRES_PASSWORD:?请设置数据库密码}@db:5432/manage
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    depends_on:
+      db: { condition: service_healthy }
+  api:
+    build: { context: .., dockerfile: deploy/Dockerfile, target: api }
+    restart: unless-stopped
+    networks: [ edge, data ]
+    environment:
+      DATABASE_URL: postgresql://manage:${POSTGRES_PASSWORD:?请设置数据库密码}@db:5432/manage
+      APP_ORIGIN: https://${DOMAIN:?请设置 HTTPS 域名}
+    depends_on:
+      init: { condition: service_completed_successfully }
+    healthcheck:
+      test: [ CMD, node, -e, 'fetch("http://127.0.0.1:3000/api/v1/health").then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))' ]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  proxy:
+    build: { context: .., dockerfile: deploy/Dockerfile, target: proxy }
+    restart: unless-stopped
+    networks: [ edge ]
+    ports: [ '80:80', '443:443', '443:443/udp' ]
+    environment:
+      DOMAIN: ${DOMAIN:?请设置 HTTPS 域名}
+    volumes: [ caddy_data:/data, caddy_config:/config ]
+    depends_on:
+      api: { condition: service_healthy }
+networks:
+  edge:
+  data: { internal: true }
+volumes:
+  database:
+  caddy_data:
+  caddy_config:

@@ -20,3 +20,10 @@ export const sessionAge = 8 * 60 * 60 * 1000;
 
 export const uploadDir = () => resolve(process.env.UPLOAD_DIR ?? join(process.cwd(), '.local', 'uploads'));
 export const maxUploadBytes = 20 * 1024 * 1024;
+
+// 公开接口由外部站点消费（域名与 API 不同），返回的资源地址必须是绝对地址：
+// 优先使用 PUBLIC_ORIGIN 配置，未配置时按本次请求的来源推导（生产环境已信任反向代理转发头）
+export function publicBaseUrl(req: { protocol: string; get(name: string): string | undefined }) {
+    const configured = process.env.PUBLIC_ORIGIN?.trim().replace(/\/+$/, '');
+    return configured || `${req.protocol}://${req.get('host') ?? ''}`;
+}

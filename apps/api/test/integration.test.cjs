@@ -41,6 +41,8 @@ test('管理后台端到端 API（独立 PostgreSQL schema）', { skip: !target 
     app = await createApp();
     await app.listen(0, '127.0.0.1');
     const base = (await app.getUrl()) + '/api/v1';
+    // 公开接口返回的资源地址必须是绝对地址（外部站点域名与 API 不同），此处以监听地址为基准
+    const root = base.slice(0, -'/api/v1'.length);
 
     async function request(path, { method = 'GET', body, session, overrides = {} } = {}) {
         const headers = {
@@ -74,7 +76,7 @@ test('管理后台端到端 API（独立 PostgreSQL schema）', { skip: !target 
         admin = await login('admin');
         const me = await request('/auth/me', { session: admin });
         assert.equal(me.data.system, true);
-        assert.equal(me.data.navigation.length, 6);
+        assert.equal(me.data.navigation.length, 7);
         adminId = me.data.id;
         assert.equal((await request('/users?pageSize=0', { session: admin })).data.code, 'INVALID_INPUT');
         assert.equal((await request('/users?page=2&pageSize=1', { session: admin })).data.items.length, 0);
@@ -155,8 +157,11 @@ test('管理后台端到端 API（独立 PostgreSQL schema）', { skip: !target 
         assert.equal(gallery.headers.get('access-control-allow-origin'), '*');
         const listed = await gallery.json();
         assert.equal(listed.total, 1);
-        assert.equal(listed.items[0].url, `/api/v1/public/files/${photo.id}/content`);
-        assert.equal(listed.items[0].thumbnailUrl, `/api/v1/public/files/${photo.id}/thumbnail`);
+        assert.equal(listed.items[0].url, `${root}/api/v1/public/files/${photo.id}/content`);
+        assert.equal(listed.items[0].thumbnailUrl, `${root}/api/v1/public/files/${photo.id}/thumbnail`);
+        // 公开列表支持按名称搜索，插图选择器依赖这个参数
+        assert.equal((await (await fetch(base + '/public/files?kind=image&search=' + encodeURIComponent(photo.name))).json()).total, 1);
+        assert.equal((await (await fetch(base + '/public/files?kind=image&search=zzz-not-exists')).json()).total, 0);
         const open = await fetch(base + `/public/files/${photo.id}/content`);
         assert.equal(open.status, 200);
         assert.equal(open.headers.get('content-security-policy'), 'sandbox');
@@ -212,6 +217,95 @@ test('管理后台端到端 API（独立 PostgreSQL schema）', { skip: !target 
         assert.equal((await request(`/files/${ownItem.id}`, { method: 'DELETE', session: admin })).status, 204);
         assert.equal((await request(`/files/${otherItem.id}`, { method: 'DELETE', session: admin })).status, 204);
         assert.equal((await request('/files?pageSize=100', { session: admin })).data.total, 0);
+    });
+
+    await t.test('博客文章：草稿不外泄、发布公开、封面与 slug 校验', async () => {
+        const sharp = require('sharp');
+        const draft = { title: '集成测试 草稿', summary: '这是一条集成测试摘要', content: '# 草稿\n\n正文内容', category: 'tech', tags: ['测试'], published: false, pinned: false };
+        const created = await request('/posts', { method: 'POST', session: admin, body: draft });
+        assert.equal(created.status, 201, JSON.stringify(created.data));
+        const item = created.data;
+        assert.match(item.slug, /^p-[0-9a-f]{8}$/);
+        assert.equal(item.published, false);
+        assert.equal(item.publishedAt, null);
+        assert.equal(item.coverUrl, null);
+        assert.equal((await fetch(base + `/public/posts/${item.slug}`)).status, 404);
+        assert.equal((await (await fetch(base + '/public/posts')).json()).total, 0);
+        assert.equal((await request('/posts?status=draft', { session: admin })).data.total, 1);
+        assert.equal((await request(`/posts/${item.id}`, { session: admin })).data.content, '# 草稿\n\n正文内容');
+        assert.equal((await request('/posts', { session: member })).status, 403);
+
+        const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: { r: 10, g: 80, b: 60 } } }).png().toBuffer();
+        const form = new FormData();
+        form.append('file', new Blob([png], { type: 'image/png' }), 'cover.png');
+        const image = await fetch(base + '/files', { method: 'POST', body: form, headers: { origin, 'x-admin-request': '1', 'x-csrf-token': admin.csrf, cookie: admin.cookie } });
+        assert.equal(image.status, 201);
+        const cover = await image.json();
+        const coverRejected = await request('/posts', { method: 'POST', session: admin, body: { ...draft, coverId: cover.id } });
+        assert.equal(coverRejected.data.code, 'COVER_NOT_PUBLIC');
+        assert.equal((await request(`/files/${cover.id}`, { method: 'PATCH', session: admin, body: { public: true } })).status, 200);
+
+        const published = await request(`/posts/${item.id}`, { method: 'PUT', session: admin, body: { ...draft, slug: 'hello-world', published: true, pinned: true, coverId: cover.id } });
+        assert.equal(published.status, 200);
+        assert.equal(published.data.slug, 'hello-world');
+        assert.ok(published.data.publishedAt);
+        assert.equal(published.data.coverUrl, `/api/v1/public/files/${cover.id}/content`);
+        const gallery = await fetch(base + '/public/posts?category=tech');
+        assert.equal(gallery.headers.get('access-control-allow-origin'), '*');
+        const listed = await gallery.json();
+        assert.equal(listed.total, 1);
+        assert.equal(listed.items[0].url, `${root}/api/v1/public/posts/hello-world`);
+        assert.equal(listed.items[0].coverUrl, `${root}/api/v1/public/files/${cover.id}/content`);
+        assert.ok(!('content' in listed.items[0]));
+        const detail = await fetch(base + '/public/posts/hello-world');
+        assert.equal(detail.status, 200);
+        const body = await detail.json();
+        assert.equal(body.content, '# 草稿\n\n正文内容');
+        assert.equal(body.authorName, '系统管理员');
+        assert.deepEqual(body.tags, ['测试']);
+
+        assert.equal((await request('/posts', { method: 'POST', session: admin, body: { ...draft, slug: 'hello-world' } })).data.code, 'SLUG_TAKEN');
+        assert.equal((await request(`/posts/${item.id}`, { method: 'PUT', session: admin, body: { ...draft, slug: 'hello-world', content: '' } })).status, 400);
+
+        await request(`/posts/${item.id}`, { method: 'PUT', session: admin, body: { ...draft, slug: 'hello-world', published: false, coverId: cover.id } });
+        assert.equal((await fetch(base + '/public/posts/hello-world')).status, 404);
+        assert.equal((await request(`/posts/${item.id}`, { method: 'DELETE', session: admin })).status, 204);
+        assert.equal((await request(`/files/${cover.id}`, { method: 'DELETE', session: admin })).status, 204);
+        assert.equal((await request('/posts?pageSize=100', { session: admin })).data.total, 0);
+    });
+
+    await t.test('博客数据隔离：作者仅见本人文章，系统管理员见全部', async () => {
+        const role = await request('/roles', { method: 'POST', session: admin, body: { name: '博客作者', permissionCodes: ['post:read', 'post:create', 'post:update', 'post:delete'] } });
+        assert.equal(role.status, 201);
+        const created = await request('/users', { method: 'POST', session: admin, body: { username: 'writer', displayName: '写作者', password: pass } });
+        assert.equal(created.status, 201);
+        assert.equal((await request(`/users/${created.data.id}/roles`, { method: 'PUT', session: admin, body: { roleIds: [role.data.id] } })).status, 200);
+        const writer = await login('writer');
+
+        const base0 = { summary: '数据隔离测试摘要', content: '数据隔离测试正文', category: 'life', tags: [], published: true, pinned: false };
+        const own = await request('/posts', { method: 'POST', session: writer, body: { ...base0, title: '写作者的文章' } });
+        assert.equal(own.status, 201);
+        assert.equal(own.data.authorName, '写作者');
+        const other = await request('/posts', { method: 'POST', session: admin, body: { ...base0, title: '管理员的文章', slug: 'admin-post' } });
+        assert.equal(other.status, 201);
+
+        const ownList = await request('/posts?pageSize=100', { session: writer });
+        assert.equal(ownList.data.total, 1);
+        assert.equal(ownList.data.items[0].id, own.data.id);
+        assert.equal((await request('/posts?pageSize=100', { session: admin })).data.total, 2);
+
+        assert.equal((await request(`/posts/${other.data.id}`, { session: writer })).status, 404);
+        assert.equal((await request(`/posts/${other.data.id}`, { method: 'PUT', session: writer, body: { ...base0, title: '越权的标题' } })).status, 404);
+        assert.equal((await request(`/posts/${other.data.id}`, { method: 'DELETE', session: writer })).status, 404);
+        assert.equal((await request('/posts?search=管理员', { session: writer })).data.total, 0);
+        assert.equal((await request(`/posts/${own.data.id}`, { session: writer })).status, 200);
+
+        // 公开内容不参与隔离：他人已发布文章仍可被外部读取
+        assert.equal((await fetch(base + '/public/posts/admin-post')).status, 200);
+
+        assert.equal((await request(`/posts/${own.data.id}`, { method: 'DELETE', session: admin })).status, 204);
+        assert.equal((await request(`/posts/${other.data.id}`, { method: 'DELETE', session: admin })).status, 204);
+        assert.equal((await request('/posts?pageSize=100', { session: admin })).data.total, 0);
     });
 
     await t.test('末位管理员保护、已注册菜单和会话注销/过期/撤销', async () => {

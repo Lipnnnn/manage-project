@@ -18,6 +18,7 @@ model User {
   sessions     Session[]
   auditLogs    AuditLog[]  @relation("AuditActor")
   uploads      FileAsset[] @relation("FileUploader")
+  posts        Post[]      @relation("PostAuthor")
 
   @@index([createdAt, id])
 }
@@ -35,11 +36,37 @@ model FileAsset {
   uploaderId String?
   uploader   User?    @relation("FileUploader", fields: [uploaderId], references: [id], onDelete: SetNull)
   createdAt  DateTime @default(now())
+  covers     Post[]   @relation("PostCover")
 
   @@index([createdAt, id])
   @@index([kind, createdAt])
   @@index([public, kind, createdAt])
   @@index([uploaderId, createdAt])
+}
+
+// 博客文章：管理端维护，公开接口只暴露 published 的记录
+model Post {
+  id          String     @id @default(uuid())
+  title       String     @db.VarChar(160)
+  slug        String     @unique @db.VarChar(120)
+  summary     String     @db.VarChar(300)
+  content     String     @db.Text
+  category    String     @db.VarChar(16)
+  tags        String[]   @default([])
+  coverId     String?
+  cover       FileAsset? @relation("PostCover", fields: [coverId], references: [id], onDelete: SetNull)
+  published   Boolean    @default(false)
+  publishedAt DateTime?
+  pinned      Boolean    @default(false)
+  authorId    String?
+  author      User?      @relation("PostAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([createdAt, id])
+  @@index([published, publishedAt])
+  @@index([category, published, publishedAt])
+  @@index([authorId, createdAt])
 }
 
 model Role {

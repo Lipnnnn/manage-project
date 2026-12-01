@@ -7,6 +7,7 @@ const glyphs: Record<string, string> = {
   menus: 'M4 5h16v14H4z M9 5v14 M12 9h5 M12 13h5',
   audit: 'M7 3h10l2 2v16H5V5l2-2Z M8 8h8 M8 12h8 M8 16h5',
   files: 'M6 2h7l5 5v15H6Z M13 2v5h5 M9 12h6 M9 16h6',
+  posts: 'M5 3h14v18H5z M9 8h6 M9 12h6 M9 16h4',
   arrow: 'M4 12h15 M13 6l6 6-6 6',
   logout: 'M10 4H5v16h5 M9 12h12 M17 8l4 4-4 4',
   menu: 'M4 6h16 M4 12h16 M4 18h16',
@@ -15,5 +16,8 @@ defineProps<{ name: string; size?: number }>();
 </script>
 
 <template>
-  <svg :width="size ?? 20" :height="size ?? 20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="glyphs[name] ?? glyphs.dashboard" /></svg>
+  <svg :width="size ?? 20" :height="size ?? 20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path :d="glyphs[name] ?? glyphs.dashboard" />
+  </svg>
 </template>

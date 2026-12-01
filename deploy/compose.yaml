@@ -31,6 +31,8 @@ services:
       DATABASE_URL: postgresql://manage:${POSTGRES_PASSWORD:?请设置数据库密码}@db:5432/manage
       APP_ORIGIN: https://${DOMAIN:?请设置 HTTPS 域名}
       UPLOAD_DIR: /data/uploads
+      # 公开接口返回的资源地址前缀；留空则按请求域名推导
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
     volumes: [ uploads:/data/uploads ]
     depends_on:
       init: { condition: service_completed_successfully }

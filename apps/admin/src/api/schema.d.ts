@@ -196,6 +196,71 @@ export interface paths {
         patch: operations["updateMenu"];
         trace?: never;
     };
+    "/api/v1/posts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 文章列表（系统管理员可见全部，其他用户仅本人创建） */
+        get: operations["listPosts"];
+        put?: never;
+        post: operations["createPost"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/posts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPost"];
+        put: operations["updatePost"];
+        post?: never;
+        delete: operations["deletePost"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/posts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPublicPosts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/posts/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPublicPost"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/files": {
         parameters: {
             query?: never;
@@ -203,6 +268,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** 文件列表（系统管理员可见全部，其他用户仅本人上传） */
         get: operations["listFiles"];
         put?: never;
         post: operations["uploadFile"];
@@ -394,7 +460,7 @@ export interface components {
         };
         RoleItem: {
             name: string;
-            permissionCodes: ("user:read" | "user:create" | "user:update" | "file:read" | "file:upload" | "file:update" | "file:delete" | "role:read" | "menu:read" | "menu:update" | "audit:read")[];
+            permissionCodes: ("user:read" | "user:create" | "user:update" | "file:read" | "file:upload" | "file:update" | "file:delete" | "post:read" | "post:create" | "post:update" | "post:delete" | "role:read" | "menu:read" | "menu:update" | "audit:read")[];
             id: string;
             system: boolean;
         };
@@ -406,7 +472,7 @@ export interface components {
         };
         PermissionItem: {
             /** @enum {string} */
-            code: "user:read" | "user:create" | "user:update" | "file:read" | "file:upload" | "file:update" | "file:delete" | "role:read" | "menu:read" | "menu:update" | "audit:read";
+            code: "user:read" | "user:create" | "user:update" | "file:read" | "file:upload" | "file:update" | "file:delete" | "post:read" | "post:create" | "post:update" | "post:delete" | "role:read" | "menu:read" | "menu:update" | "audit:read";
             label: string;
         };
         PermissionPage: {
@@ -417,7 +483,7 @@ export interface components {
         };
         RoleInput: {
             name: string;
-            permissionCodes: ("user:read" | "user:create" | "user:update" | "file:read" | "file:upload" | "file:update" | "file:delete" | "role:read" | "menu:read" | "menu:update" | "audit:read")[];
+            permissionCodes: ("user:read" | "user:create" | "user:update" | "file:read" | "file:upload" | "file:update" | "file:delete" | "post:read" | "post:create" | "post:update" | "post:delete" | "role:read" | "menu:read" | "menu:update" | "audit:read")[];
         };
         MenuItem: {
             pageKey: string;
@@ -436,6 +502,110 @@ export interface components {
             label: string;
             sort: number;
             visible: boolean;
+        };
+        PostItem: {
+            id: string;
+            title: string;
+            slug: string;
+            summary: string;
+            /** @enum {string} */
+            category: "tech" | "life" | "tutorial" | "reading" | "other";
+            tags: string[];
+            coverId: string | null;
+            coverUrl: string | null;
+            pinned: boolean;
+            published: boolean;
+            /** Format: date-time */
+            publishedAt: string | null;
+            authorName: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        PostPage: {
+            total: number;
+            page: number;
+            pageSize: number;
+            items: components["schemas"]["PostItem"][];
+        };
+        PostDetail: {
+            id: string;
+            title: string;
+            slug: string;
+            summary: string;
+            /** @enum {string} */
+            category: "tech" | "life" | "tutorial" | "reading" | "other";
+            tags: string[];
+            coverId: string | null;
+            coverUrl: string | null;
+            pinned: boolean;
+            published: boolean;
+            /** Format: date-time */
+            publishedAt: string | null;
+            authorName: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            content: string;
+        };
+        PostSave: {
+            title: string;
+            /** @description URL 标识，仅小写字母、数字与连字符；留空自动生成 */
+            slug?: string;
+            /** @description 摘要，用于列表与 SEO 描述 */
+            summary: string;
+            /** @description Markdown 正文 */
+            content: string;
+            /** @enum {string} */
+            category: "tech" | "life" | "tutorial" | "reading" | "other";
+            tags?: string[];
+            /** @description 封面文件 id，须为已公开的图片 */
+            coverId?: string | null;
+            published: boolean;
+            pinned: boolean;
+        };
+        PublicPostItem: {
+            id: string;
+            title: string;
+            slug: string;
+            summary: string;
+            /** @enum {string} */
+            category: "tech" | "life" | "tutorial" | "reading" | "other";
+            tags: string[];
+            coverUrl: string | null;
+            pinned: boolean;
+            /** Format: date-time */
+            publishedAt: string | null;
+            /** Format: date-time */
+            updatedAt: string;
+            authorName: string | null;
+            url: string;
+        };
+        PublicPostPage: {
+            total: number;
+            page: number;
+            pageSize: number;
+            items: components["schemas"]["PublicPostItem"][];
+        };
+        PublicPostDetail: {
+            id: string;
+            title: string;
+            slug: string;
+            summary: string;
+            /** @enum {string} */
+            category: "tech" | "life" | "tutorial" | "reading" | "other";
+            tags: string[];
+            coverUrl: string | null;
+            pinned: boolean;
+            /** Format: date-time */
+            publishedAt: string | null;
+            /** Format: date-time */
+            updatedAt: string;
+            authorName: string | null;
+            url: string;
+            content: string;
         };
         FileItem: {
             id: string;
@@ -488,7 +658,7 @@ export interface components {
             actorId: string | null;
             actorName: string | null;
             /** @enum {string} */
-            action: "auth.login" | "auth.logout" | "user.create" | "user.update" | "user.roles" | "user.password.reset" | "file.upload" | "file.update" | "file.delete" | "role.create" | "role.update" | "role.delete" | "menu.update";
+            action: "auth.login" | "auth.logout" | "user.create" | "user.update" | "user.roles" | "user.password.reset" | "file.upload" | "file.update" | "file.delete" | "post.create" | "post.update" | "post.delete" | "role.create" | "role.update" | "role.delete" | "menu.update";
             target: string | null;
             success: boolean;
             requestId: string;
@@ -1684,6 +1854,444 @@ export interface operations {
             };
         };
     };
+    listPosts: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                search?: string;
+                category?: "tech" | "life" | "tutorial" | "reading" | "other";
+                status?: "draft" | "published";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostPage"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+        };
+    };
+    createPost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostSave"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostDetail"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+        };
+    };
+    getPost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostDetail"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+        };
+    };
+    updatePost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostSave"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostDetail"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+        };
+    };
+    deletePost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDto"];
+                };
+            };
+        };
+    };
+    listPublicPosts: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                category?: "tech" | "life" | "tutorial" | "reading" | "other";
+                tag?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicPostPage"];
+                };
+            };
+        };
+    };
+    getPublicPost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicPostDetail"];
+                };
+            };
+        };
+    };
     listFiles: {
         parameters: {
             query?: {
@@ -2163,6 +2771,7 @@ export interface operations {
                 page?: number;
                 pageSize?: number;
                 kind?: "image" | "video" | "audio" | "document" | "archive" | "other";
+                search?: string;
             };
             header?: never;
             path?: never;
@@ -2227,7 +2836,7 @@ export interface operations {
             query?: {
                 page?: number;
                 pageSize?: number;
-                action?: "auth.login" | "auth.logout" | "user.create" | "user.update" | "user.roles" | "user.password.reset" | "file.upload" | "file.update" | "file.delete" | "role.create" | "role.update" | "role.delete" | "menu.update";
+                action?: "auth.login" | "auth.logout" | "user.create" | "user.update" | "user.roles" | "user.password.reset" | "file.upload" | "file.update" | "file.delete" | "post.create" | "post.update" | "post.delete" | "role.create" | "role.update" | "role.delete" | "menu.update";
                 outcome?: "success" | "failure";
                 actorId?: string;
             };

@@ -12,6 +12,7 @@ import { Db, DbModule } from './db';
 import { FileModule } from './files';
 import { AdminRequest, ErrorFilter, Public } from './http';
 import { MenuModule } from './menus';
+import { PostModule } from './posts';
 import { RoleModule } from './roles';
 import { SecurityGuard } from './security';
 import { UserModule } from './users';
@@ -23,7 +24,7 @@ class HealthController {
     async check() { await this.db.$queryRaw`SELECT 1`; return { status: 'ok' }; }
 }
 @Module({
-    imports: [DbModule, AuthModule, UserModule, RoleModule, MenuModule, FileModule, AuditModule],
+    imports: [DbModule, AuthModule, UserModule, RoleModule, MenuModule, PostModule, FileModule, AuditModule],
     controllers: [HealthController],
     providers: [{ provide: APP_GUARD, useClass: SecurityGuard }],
 })

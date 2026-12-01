@@ -12,6 +12,7 @@ export function makeRouter(history: RouterHistory, pinia: Pinia) {
                 path: '/', component: () => import('./views/Layout.vue'), children: [
                     { path: '', name: 'dashboard', component: () => import('./views/Dashboard.vue'), meta: { title: '工作台' } },
                     { path: 'users', name: 'users', component: () => import('./views/Users.vue'), meta: { title: '用户管理', permission: 'user:read' } },
+                    { path: 'posts', name: 'posts', component: () => import('./views/Posts.vue'), meta: { title: '博客管理', permission: 'post:read' } },
                     { path: 'files', name: 'files', component: () => import('./views/Files.vue'), meta: { title: '文件管理', permission: 'file:read' } },
                     { path: 'roles', name: 'roles', component: () => import('./views/Roles.vue'), meta: { title: '角色与权限', permission: 'role:read' } },
                     { path: 'menus', name: 'menus', component: () => import('./views/Menus.vue'), meta: { title: '菜单管理', permission: 'menu:read' } },

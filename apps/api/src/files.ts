@@ -11,7 +11,7 @@ import { basename, extname, join } from 'node:path';
 import sharp from 'sharp';
 import type { Response } from 'express';
 import { audit } from './audit';
-import { maxUploadBytes, uploadDir } from './config';
+import { maxUploadBytes, publicBaseUrl, uploadDir } from './config';
 import { Db } from './db';
 import { Access, AdminRequest, fail, PageInfo, PageQuery, Public, paged, StandardErrors, windowOf } from './http';
 
@@ -29,6 +29,7 @@ class FileQuery extends PageQuery {
 }
 class PublicFileQuery extends PageQuery {
     @ApiPropertyOptional({ enum: kinds }) @IsOptional() @IsIn(kinds) kind?: Kind;
+    @ApiPropertyOptional({ type: String }) @IsOptional() @Transform(trim) @Length(0, 80) @Matches(/^[^\p{Cc}]*$/u) search?: string;
 }
 class FileUpdate {
     @ApiProperty() @IsBoolean() public!: boolean;
@@ -147,18 +148,24 @@ class FileService {
         ], { isolationLevel: 'RepeatableRead' });
         return paged(query, rows.map(present), total);
     }
-    async publicList(query: PublicFileQuery) {
-        const where: Prisma.FileAssetWhereInput = { public: true, kind: query.kind };
+    async publicList(req: AdminRequest, query: PublicFileQuery) {
+        const search = query.search?.replace(/[\\%_]/g, '\\$&');
+        const where: Prisma.FileAssetWhereInput = {
+            public: true,
+            kind: query.kind,
+            ...(search ? { name: { contains: search, mode: 'insensitive' } } : {}),
+        };
         const [rows, total] = await this.db.$transaction([
             this.db.fileAsset.findMany({ where, select: fileSelect, ...windowOf(query), orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }),
             this.db.fileAsset.count({ where }),
         ], { isolationLevel: 'RepeatableRead' });
+        const base = publicBaseUrl(req);
         return paged(query, rows.map(row => {
             const kind = row.kind as Kind;
             return {
                 id: row.id, name: row.name, kind, mimeType: row.mimeType, size: row.size, width: row.width, height: row.height, createdAt: row.createdAt,
-                url: `/api/v1/public/files/${row.id}/content`,
-                thumbnailUrl: kind === 'image' ? `/api/v1/public/files/${row.id}/thumbnail` : null,
+                url: `${base}/api/v1/public/files/${row.id}/content`,
+                thumbnailUrl: kind === 'image' ? `${base}/api/v1/public/files/${row.id}/thumbnail` : null,
             };
         }), total);
     }
@@ -264,7 +271,7 @@ class FileController {
 class PublicFileController {
     constructor(private readonly service: FileService) { }
     @Get() @Public() @ApiOperation({ operationId: 'listPublicFiles' }) @ApiOkResponse({ type: PublicFilePage })
-    list(@Query() query: PublicFileQuery) { return this.service.publicList(query); }
+    list(@Req() req: AdminRequest, @Query() query: PublicFileQuery) { return this.service.publicList(req, query); }
 
     @Get(':id/content') @Public() @ApiOperation({ operationId: 'getPublicFile' })
     @ApiProduces('application/octet-stream') @ApiOkResponse({ description: '公开文件内容' })

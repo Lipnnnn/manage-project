@@ -9,6 +9,7 @@ import { AuditModule } from './audit';
 import { AuthModule } from './auth';
 import { appOrigin, production } from './config';
 import { Db, DbModule } from './db';
+import { FileModule } from './files';
 import { AdminRequest, ErrorFilter, Public } from './http';
 import { MenuModule } from './menus';
 import { RoleModule } from './roles';
@@ -22,7 +23,7 @@ class HealthController {
     async check() { await this.db.$queryRaw`SELECT 1`; return { status: 'ok' }; }
 }
 @Module({
-    imports: [DbModule, AuthModule, UserModule, RoleModule, MenuModule, AuditModule],
+    imports: [DbModule, AuthModule, UserModule, RoleModule, MenuModule, FileModule, AuditModule],
     controllers: [HealthController],
     providers: [{ provide: APP_GUARD, useClass: SecurityGuard }],
 })
@@ -39,6 +40,17 @@ export async function createApp({ generating = false } = {}) {
         res.setHeader('X-Request-Id', req.requestId);
         res.setHeader('Cache-Control', 'no-store');
         res.setHeader('X-Content-Type-Options', 'nosniff');
+        next();
+    });
+    // 公开文件接口只读且不携带凭据，允许任意来源读取，便于外部站点直接消费。
+    app.use('/api/v1/public', (req: AdminRequest, res: Response, next: NextFunction) => {
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        if (req.method === 'OPTIONS') {
+            res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+            res.setHeader('Access-Control-Max-Age', '86400');
+            res.status(204).end();
+            return;
+        }
         next();
     });
     app.useGlobalFilters(new ErrorFilter());

@@ -41,4 +41,18 @@ export function feedback(error: unknown) {
     const text = error instanceof ApiError ? [error.message, error.requestId && `请求 ID：${error.requestId}`].filter(Boolean).join(' · ') : '操作未能完成，请稍后重试';
     ElMessage.error({ message: text, duration: 6000 });
 }
+export async function uploadFile(path: string, file: File): Promise<Models['FileItem']> {
+    const body = new FormData();
+    body.append('file', file);
+    let response: Response;
+    try {
+        response = await fetch(path, { method: 'POST', body, credentials: 'same-origin', headers: { 'X-Admin-Request': '1', ...(csrf && { 'X-CSRF-Token': csrf }) } });
+    } catch { throw new ApiError(0, 'NETWORK_ERROR', '无法连接到服务，请检查网络后重试'); }
+    if (response.status === 401) onExpired?.();
+    if (response.status === 403) onForbidden?.();
+    const payload = await response.json().catch(() => undefined) as Models['FileItem'] | Partial<Models['ErrorDto']> | undefined;
+    if (response.ok) return payload as Models['FileItem'];
+    const error = payload as Partial<Models['ErrorDto']> | undefined;
+    throw new ApiError(response.status, error?.code ?? 'HTTP_ERROR', error?.message ?? '上传未能完成，请稍后重试', error?.requestId ?? response.headers.get('X-Request-Id') ?? undefined);
+}
 export const dateTime = (value: string) => new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'medium' }).format(new Date(value));

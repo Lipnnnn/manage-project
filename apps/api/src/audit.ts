@@ -5,7 +5,7 @@ import { IsIn, IsOptional, IsUUID } from 'class-validator';
 import { Db } from './db';
 import { Access, AdminRequest, PageInfo, PageQuery, StandardErrors, paged, windowOf } from './http';
 
-const actions = ['auth.login', 'auth.logout', 'user.create', 'user.update', 'user.roles', 'user.password.reset', 'role.create', 'role.update', 'role.delete', 'menu.update'] as const;
+const actions = ['auth.login', 'auth.logout', 'user.create', 'user.update', 'user.roles', 'user.password.reset', 'file.upload', 'file.update', 'file.delete', 'role.create', 'role.update', 'role.delete', 'menu.update'] as const;
 type Action = typeof actions[number];
 
 export function audit(tx: Prisma.TransactionClient, req: AdminRequest, action: Action, target: string | null, success = true, actorId = req.actor?.id) {

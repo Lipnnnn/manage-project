@@ -45,6 +45,9 @@ export class ErrorFilter implements ExceptionFilter {
             const details = typeof body === 'object' ? body as { code?: string; message?: string } : {};
             code = details.code ?? ({ 400: 'INVALID_INPUT', 404: 'NOT_FOUND', 413: 'BODY_TOO_LARGE', 415: 'UNSUPPORTED_MEDIA_TYPE' } as Record<number, string>)[status] ?? 'HTTP_ERROR';
             message = details.code && typeof details.message === 'string' ? details.message : ({ 400: '请求参数无效', 404: '资源不存在', 413: '请求内容过大', 415: '请求格式不受支持' } as Record<number, string>)[status] ?? message;
+        } else if (error instanceof Error && error.name === 'MulterError') {
+            if ((error as { code?: string }).code === 'LIMIT_FILE_SIZE') [status, code, message] = [413, 'FILE_TOO_LARGE', '文件大小超出上传限制'];
+            else[status, code, message] = [400, 'INVALID_UPLOAD', '上传内容无效'];
         } else if (error instanceof Prisma.PrismaClientKnownRequestError) {
             if (error.code === 'P2002') [status, code, message] = [409, 'DUPLICATE', '该名称已存在'];
             if (error.code === 'P2003' || error.code === 'P2034') [status, code, message] = [409, 'CONFLICT', '数据已变更，请刷新后重试'];

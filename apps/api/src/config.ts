@@ -1,3 +1,5 @@
+import { join, resolve } from 'node:path';
+
 export const production = () => process.env.NODE_ENV === 'production';
 
 export function appOrigin() {
@@ -15,3 +17,6 @@ export function cookieOptions() {
 
 export const cookieName = () => production() ? '__Host-admin_session' : 'admin_session';
 export const sessionAge = 8 * 60 * 60 * 1000;
+
+export const uploadDir = () => resolve(process.env.UPLOAD_DIR ?? join(process.cwd(), '.local', 'uploads'));
+export const maxUploadBytes = 20 * 1024 * 1024;

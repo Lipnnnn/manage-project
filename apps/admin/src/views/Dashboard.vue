@@ -7,6 +7,7 @@ const auth = useSession();
 const modules = computed(() => auth.navigation.filter(item => item.pageKey !== 'dashboard'));
 const descriptions: Record<string, string> = {
   users: '查看账号、维护用户状态与角色分配。',
+  files: '上传附件，按图片、文档等类型管理并控制公开范围；每人只见自己上传的文件。',
   roles: '查看角色和权限，并配置系统访问范围。',
   menus: '维护导航名称、排序及可见性。',
   audit: '按操作者、动作或结果查询操作记录。',

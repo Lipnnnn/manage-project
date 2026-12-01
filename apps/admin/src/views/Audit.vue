@@ -8,7 +8,7 @@ type Action = Models['AuditItem']['action'];
 type Outcome = 'success' | 'failure';
 const actions: Record<Action, string> = {
   'auth.login': '登录', 'auth.logout': '退出登录', 'user.create': '新增用户', 'user.update': '编辑用户',
-  'user.roles': '分配角色', 'user.password.reset': '重置密码', 'role.create': '新增角色', 'role.update': '修改角色权限',
+  'user.roles': '分配角色', 'user.password.reset': '重置密码', 'file.upload': '上传文件', 'file.update': '设置文件公开状态', 'file.delete': '删除文件', 'role.create': '新增角色', 'role.update': '修改角色权限',
   'role.delete': '删除角色', 'menu.update': '编辑菜单',
 };
 const filters = reactive({ action: '' as Action | '', outcome: '' as Outcome | '', actorId: '' });

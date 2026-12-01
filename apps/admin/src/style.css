@@ -363,6 +363,55 @@ code {
     gap: 5px;
 }
 
+.file-input {
+    display: none;
+}
+
+.file-name {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+}
+
+.file-badge {
+    flex-shrink: 0;
+    min-width: 35px;
+    padding: 3px 5px;
+    border-radius: 6px;
+    background: #e7f1eb;
+    color: #2a6549;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .04em;
+    text-align: center;
+}
+
+.file-thumb {
+    flex-shrink: 0;
+    width: 34px;
+    height: 34px;
+    border-radius: 7px;
+    object-fit: cover;
+    background: #eef4f0;
+}
+
+.file-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.file-filters .el-select {
+    width: 132px;
+}
+
+.file-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
 .permission-grid {
     display: grid;
     width: 100%;

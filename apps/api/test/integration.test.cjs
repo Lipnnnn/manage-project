@@ -2,6 +2,9 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const { randomBytes } = require('node:crypto');
+const { rm } = require('node:fs/promises');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
 const { PrismaClient } = require('@prisma/client');
 const { createApp } = require('../dist/app');
 const { seed } = require('../dist/seed');
@@ -18,13 +21,18 @@ test('管理后台端到端 API（独立 PostgreSQL schema）', { skip: !target 
     process.env.DATABASE_URL = url.toString();
     process.env.APP_ORIGIN = origin;
     process.env.NODE_ENV = 'production';
+    const uploads = join(tmpdir(), `manage_it_${randomBytes(6).toString('hex')}`);
+    process.env.UPLOAD_DIR = uploads;
     const db = new PrismaClient();
     let app;
     t.after(async () => {
         try { await app?.close(); }
         finally {
             try { await db.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`); }
-            finally { await db.$disconnect(); }
+            finally {
+                await db.$disconnect();
+                await rm(uploads, { recursive: true, force: true });
+            }
         }
     });
     execFileSync(process.execPath, [require.resolve('prisma/build/index.js'), 'migrate', 'deploy'], { stdio: 'pipe', env: process.env });
@@ -66,7 +74,7 @@ test('管理后台端到端 API（独立 PostgreSQL schema）', { skip: !target 
         admin = await login('admin');
         const me = await request('/auth/me', { session: admin });
         assert.equal(me.data.system, true);
-        assert.equal(me.data.navigation.length, 5);
+        assert.equal(me.data.navigation.length, 6);
         adminId = me.data.id;
         assert.equal((await request('/users?pageSize=0', { session: admin })).data.code, 'INVALID_INPUT');
         assert.equal((await request('/users?page=2&pageSize=1', { session: admin })).data.items.length, 0);
@@ -94,6 +102,116 @@ test('管理后台端到端 API（独立 PostgreSQL schema）', { skip: !target 
         assert.equal((await request(`/roles/${roleId}`, { method: 'PUT', session: admin, body: { name: '用户查看员', permissionCodes: [] } })).status, 200);
         assert.equal((await request('/users', { session: member })).status, 403);
         assert.deepEqual((await request('/auth/me', { session: member })).data.permissions, []);
+    });
+
+    await t.test('文件分类、缩略图、公开访问与删除', async () => {
+        const sharp = require('sharp');
+        const { existsSync } = require('node:fs');
+        const form = (name, content, type = 'text/plain') => {
+            const body = new FormData();
+            body.append('file', new Blob([content], { type }), name);
+            return body;
+        };
+        const upload = (body, session, csrf = session.csrf) => fetch(base + '/files', {
+            method: 'POST', body, headers: { origin, 'x-admin-request': '1', 'x-csrf-token': csrf, cookie: session.cookie },
+        });
+        assert.equal((await upload(form('a.txt', 'x'), member)).status, 403);
+        assert.equal((await upload(form('a.txt', 'x'), admin, '')).status, 403);
+
+        const created = await upload(form('集成测试 说明.txt', '文件管理集成测试内容'), admin);
+        assert.equal(created.status, 201, JSON.stringify(await created.clone().json()));
+        const item = await created.json();
+        assert.equal(item.name, '集成测试 说明.txt');
+        assert.equal(item.kind, 'document');
+        assert.equal(item.mimeType, 'text/plain');
+        assert.equal(item.size, Buffer.byteLength('文件管理集成测试内容'));
+        assert.equal(item.public, false);
+        assert.equal(item.uploaderName, '系统管理员');
+        const content = await fetch(base + `/files/${item.id}/content`, { headers: { cookie: admin.cookie } });
+        assert.equal(content.status, 200);
+        assert.match(content.headers.get('content-disposition'), /^attachment; filename=/);
+        assert.equal(await content.text(), '文件管理集成测试内容');
+
+        const png = await sharp({ create: { width: 40, height: 20, channels: 3, background: { r: 30, g: 101, b: 74 } } }).png().toBuffer();
+        const uploaded = await upload(form('集成测试 图片.png', png, 'image/png'), admin);
+        assert.equal(uploaded.status, 201);
+        const photo = await uploaded.json();
+        assert.equal(photo.kind, 'image');
+        assert.equal(photo.width, 40);
+        assert.equal(photo.height, 20);
+        assert.equal((await request('/files?kind=image', { session: admin })).data.total, 1);
+        assert.equal((await request('/files?kind=archive', { session: admin })).data.total, 0);
+        const thumb = await fetch(base + `/files/${photo.id}/thumbnail?width=160`, { headers: { cookie: admin.cookie } });
+        assert.equal(thumb.status, 200);
+        assert.equal(thumb.headers.get('content-type'), 'image/webp');
+
+        assert.equal((await fetch(base + `/public/files/${photo.id}/content`)).status, 404);
+        assert.equal((await (await fetch(base + '/public/files?kind=image')).json()).total, 0);
+        assert.equal((await request(`/files/${photo.id}`, { method: 'PATCH', session: member, body: { public: true } })).status, 403);
+        const published = await request(`/files/${photo.id}`, { method: 'PATCH', session: admin, body: { public: true } });
+        assert.equal(published.status, 200);
+        assert.equal(published.data.public, true);
+        const gallery = await fetch(base + '/public/files?kind=image');
+        assert.equal(gallery.headers.get('access-control-allow-origin'), '*');
+        const listed = await gallery.json();
+        assert.equal(listed.total, 1);
+        assert.equal(listed.items[0].url, `/api/v1/public/files/${photo.id}/content`);
+        assert.equal(listed.items[0].thumbnailUrl, `/api/v1/public/files/${photo.id}/thumbnail`);
+        const open = await fetch(base + `/public/files/${photo.id}/content`);
+        assert.equal(open.status, 200);
+        assert.equal(open.headers.get('content-security-policy'), 'sandbox');
+        const openThumb = await fetch(base + `/public/files/${photo.id}/thumbnail?width=320`);
+        assert.equal(openThumb.status, 200);
+        assert.equal(openThumb.headers.get('content-type'), 'image/webp');
+
+        assert.equal((await request(`/files/${photo.id}`, { method: 'DELETE', session: member })).status, 403);
+        assert.equal((await request(`/files/${photo.id}`, { method: 'DELETE', session: admin })).status, 204);
+        assert.equal((await fetch(base + `/public/files/${photo.id}/content`)).status, 404);
+        assert.ok(!existsSync(join(uploads, 'thumbs', photo.id)));
+        assert.equal((await request(`/files/${item.id}`, { method: 'DELETE', session: admin })).status, 204);
+        assert.equal((await request('/files?pageSize=100', { session: admin })).data.total, 0);
+    });
+
+    await t.test('文件数据隔离：普通用户只见本人上传，系统管理员见全部', async () => {
+        const form = (name, content) => {
+            const body = new FormData();
+            body.append('file', new Blob([content], { type: 'text/plain' }), name);
+            return body;
+        };
+        const upload = (body, session) => fetch(base + '/files', {
+            method: 'POST', body, headers: { origin, 'x-admin-request': '1', 'x-csrf-token': session.csrf, cookie: session.cookie },
+        });
+        const role = await request('/roles', { method: 'POST', session: admin, body: { name: '文件操作员', permissionCodes: ['file:read', 'file:upload', 'file:update', 'file:delete'] } });
+        assert.equal(role.status, 201);
+        const created = await request('/users', { method: 'POST', session: admin, body: { username: 'uploader', displayName: '上传员', password: pass } });
+        assert.equal(created.status, 201);
+        assert.equal((await request(`/users/${created.data.id}/roles`, { method: 'PUT', session: admin, body: { roleIds: [role.data.id] } })).status, 200);
+        const uploader = await login('uploader');
+
+        const own = await upload(form('uploader.txt', 'uploader'), uploader);
+        assert.equal(own.status, 201);
+        const ownItem = await own.json();
+        assert.equal(ownItem.uploaderName, '上传员');
+        const other = await upload(form('admin.txt', 'admin'), admin);
+        assert.equal(other.status, 201);
+        const otherItem = await other.json();
+
+        const mine = await request('/files?pageSize=100', { session: uploader });
+        assert.equal(mine.data.total, 1);
+        assert.equal(mine.data.items[0].id, ownItem.id);
+        assert.equal((await request('/files?pageSize=100', { session: admin })).data.total, 2);
+
+        const cookie = { cookie: uploader.cookie };
+        assert.equal((await fetch(base + `/files/${ownItem.id}/content`, { headers: cookie })).status, 200);
+        assert.equal((await fetch(base + `/files/${otherItem.id}/content`, { headers: cookie })).status, 404);
+        assert.equal((await fetch(base + `/files/${otherItem.id}/thumbnail?width=160`, { headers: cookie })).status, 404);
+        assert.equal((await request(`/files/${otherItem.id}`, { method: 'PATCH', session: uploader, body: { public: true } })).status, 404);
+        assert.equal((await request(`/files/${otherItem.id}`, { method: 'DELETE', session: uploader })).status, 404);
+        assert.equal((await request('/files?search=admin.txt', { session: uploader })).data.total, 0);
+
+        assert.equal((await request(`/files/${ownItem.id}`, { method: 'DELETE', session: admin })).status, 204);
+        assert.equal((await request(`/files/${otherItem.id}`, { method: 'DELETE', session: admin })).status, 204);
+        assert.equal((await request('/files?pageSize=100', { session: admin })).data.total, 0);
     });
 
     await t.test('末位管理员保护、已注册菜单和会话注销/过期/撤销', async () => {

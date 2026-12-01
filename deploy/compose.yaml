@@ -30,6 +30,8 @@ services:
     environment:
       DATABASE_URL: postgresql://manage:${POSTGRES_PASSWORD:?请设置数据库密码}@db:5432/manage
       APP_ORIGIN: https://${DOMAIN:?请设置 HTTPS 域名}
+      UPLOAD_DIR: /data/uploads
+    volumes: [ uploads:/data/uploads ]
     depends_on:
       init: { condition: service_completed_successfully }
     healthcheck:
@@ -52,5 +54,6 @@ networks:
   data: { internal: true }
 volumes:
   database:
+  uploads:
   caddy_data:
   caddy_config:

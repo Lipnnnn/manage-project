@@ -16,9 +16,30 @@ model User {
   createdAt    DateTime   @default(now())
   roles        UserRole[]
   sessions     Session[]
-  auditLogs    AuditLog[] @relation("AuditActor")
+  auditLogs    AuditLog[]  @relation("AuditActor")
+  uploads      FileAsset[] @relation("FileUploader")
 
   @@index([createdAt, id])
+}
+
+model FileAsset {
+  id         String   @id @default(uuid())
+  name       String   @db.VarChar(255)
+  storageKey String   @unique @db.VarChar(64)
+  kind       String   @db.VarChar(16)
+  mimeType   String   @db.VarChar(120)
+  size       Int
+  width      Int?
+  height     Int?
+  public     Boolean  @default(false)
+  uploaderId String?
+  uploader   User?    @relation("FileUploader", fields: [uploaderId], references: [id], onDelete: SetNull)
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt, id])
+  @@index([kind, createdAt])
+  @@index([public, kind, createdAt])
+  @@index([uploaderId, createdAt])
 }
 
 model Role {

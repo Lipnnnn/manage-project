@@ -19,11 +19,12 @@ RUN npm prune --omit=dev --workspace apps/api --no-audit --no-fund
 
 FROM node:22-bookworm-slim AS api
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
-ENV NODE_ENV=production
+ENV NODE_ENV=production UPLOAD_DIR=/data/uploads
 WORKDIR /app
 COPY --from=pruned /app/node_modules ./node_modules
 COPY --from=build /app/node_modules/.prisma/client ./node_modules/.prisma/client
 COPY --from=build /app/apps/api/dist ./apps/api/dist
+RUN mkdir -p /data/uploads && chown -R node:node /data
 USER node
 EXPOSE 3000
 CMD ["node", "apps/api/dist/main.js"]
